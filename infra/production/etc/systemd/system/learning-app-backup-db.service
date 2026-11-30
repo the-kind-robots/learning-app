@@ -8,7 +8,7 @@ User=dbmaintainer
 # granted to this service only, not to the user account globally.
 SupplementaryGroups=couchdb
 WorkingDirectory=~
-ExecStart=sh -c './backup.sh'
+ExecStart=/usr/share/learning-app/backup.sh
 
 # Environment
 EnvironmentFile=-/etc/environment.d/learning-app.conf

@@ -323,6 +323,34 @@ check "backup: archive carries the sqlite store" \
 check "backup: archive carries the couchdb store" \
     bash -c "grep -q 'var/lib/couchdb' <<< '${contents}'"
 
+# An install over an earlier package: the package again with one line added to
+# its backup.sh, installed the way a deploy installs it, onto a home that still
+# holds the copy earlier packages ran.
+UPGRADE_TREE=/tmp/infra-upgrade
+UPGRADE_MARK=/var/backups/learning-app/smoke-upgraded-script-ran
+STALE_COPY=/var/lib/dbmaintainer/backup.sh
+
+install_with_changed_backup_script() {
+    rm -rf "${UPGRADE_TREE}" "${UPGRADE_MARK}"
+    dpkg-deb -R /root/learning-app-infra.deb "${UPGRADE_TREE}" &&
+    sed -i "2a : > ${UPGRADE_MARK}" "${UPGRADE_TREE}/usr/share/learning-app/backup.sh" &&
+    dpkg-deb --root-owner-group -b "${UPGRADE_TREE}" /tmp/infra-upgrade.deb &&
+    install -o dbmaintainer -g dbmaintainer -m 750 \
+        /usr/share/learning-app/backup.sh "${STALE_COPY}" &&
+    dpkg -i /tmp/infra-upgrade.deb
+}
+check "backup: a package with a changed backup.sh installs over the old one" \
+    install_with_changed_backup_script
+check "backup: the next run executes the newly shipped script" \
+    bash -c "systemctl start learning-app-backup-db.service && test -e ${UPGRADE_MARK}"
+check "backup: no copy of the script is left in the backup user's home" \
+    test ! -e "${STALE_COPY}"
+
+# The restore drill after this smoke runs the package as built.
+rm -f "${UPGRADE_MARK}"
+check "backup: the package as built installs back" \
+    dpkg -i /root/learning-app-infra.deb
+
 if [ "${fails}" -gt 0 ]; then
     echo "SMOKE: ${fails} assertion(s) failed"
     exit 1

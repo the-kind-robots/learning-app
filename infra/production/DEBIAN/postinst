@@ -36,6 +36,9 @@ ensure_deployer_ci_sudo
 # Create directories
 systemd-tmpfiles --create
 
+# The backup unit runs the shipped script in place; a copy here only misleads.
+rm -f /var/lib/dbmaintainer/backup.sh
+
 # Prepare nginx SSL directory and certbot deploy hook.
 mkdir -p /etc/nginx/ssl/sprecha.de
 chown root:root /etc/nginx/ssl/sprecha.de

@@ -69,6 +69,10 @@ encrypted-credential flow — `systemd-creds` in postinst,
   real unit sandbox).
 - `learning-app-backup-db.service` produces a borg archive carrying both the
   SQLite snapshot and `/var/lib/couchdb`.
+- An install over an earlier package puts a changed `backup.sh` into effect:
+  the package installed over itself with one line added to the script, onto a
+  home that still holds the copy earlier packages ran, makes the next backup
+  run execute that line and leaves no copy behind.
 - An archive actually restores into a working system (`restore-drill.sh`,
   GH-191): seed an account and a userdb doc, back up, destroy both stores,
   restore by the runbook's "Restore from backup" procedure, then prove
