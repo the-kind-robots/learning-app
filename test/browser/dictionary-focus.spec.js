@@ -91,6 +91,56 @@ const type = async (page, word) => {
 // Matching on the text, so a list left over from a previous word cannot pass.
 const suggestions = (page, word) => options(page).filter({ hasText: word });
 
+const DICTIONARY_MANIFEST = '**/dictionary/manifest';
+const DICTIONARY_FILE = '**/dictionary/dict.*.sqlite';
+
+// The next request to `url` gets `answer`, later ones the server. `answered`
+// is waited on rather than assumed: a route that never reached the worker
+// would let the first install succeed and the test pass for nothing.
+async function answerOnce(context, url, answer) {
+  let given;
+  const answered = new Promise((resolve) => { given = resolve; });
+  await context.route(url, async (route) => {
+    await answer(route);
+    given();
+  }, { times: 1 });
+  return { answered };
+}
+
+// What a device keeps after an earlier build's first download failed: the
+// dictionary's name in the pool with no database behind it, made the way that
+// build made it — the missing file opened with the create flag. Done from a
+// page the app does not start on, so nothing else wants the pool meanwhile.
+async function leaveEmptyDictionary(context) {
+  const page = await context.newPage();
+  await page.goto('/dictionary/manifest');
+  await page.evaluate(async () => {
+    const { hash } = await (await fetch('/dictionary/manifest')).json();
+    const js = `${location.origin}/js/`;
+    const source = `
+      importScripts('${js}sqlite3.js');
+      navigator.locks.request('sqlite-opfs-sahpool', async () => {
+        try {
+          const sqlite3 = await sqlite3InitModule({ locateFile: (file) => '${js}' + file });
+          const pool = await sqlite3.installOpfsSAHPoolVfs({ name: 'opfs-sahpool', initialCapacity: 3 });
+          new sqlite3.oo1.DB({ filename: '/dict.${hash.slice(0, 12)}.sqlite', vfs: 'opfs-sahpool' }).close();
+          pool.pauseVfs();
+          postMessage(null);
+        } catch (error) {
+          postMessage(String(error));
+        }
+      });`;
+    const worker = new Worker(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })));
+    const failure = await new Promise((resolve) => {
+      worker.onmessage = (event) => resolve(event.data);
+      worker.onerror = (event) => resolve(event.message || 'the worker failed to start');
+    });
+    worker.terminate();
+    if (failure) throw new Error(failure);
+  });
+  await page.close();
+}
+
 // A query is answered from what the tab has when it arrives, and nothing is
 // kept: one sent while the turn is still being taken comes back empty and is
 // never replayed. A user looking at an empty list types the word again, and so
@@ -167,6 +217,67 @@ test.describe('Подсказки слов в нескольких вкладк�
     await test.step('Тогда во второй вкладке «Fenster» даёт две подсказки', async () => {
       await typeUntilAnswered(successor, 'Fenster', FIXTURE_FENSTER_MATCHES);
       await expect(suggestions(successor, 'Fenster')).toHaveCount(FIXTURE_FENSTER_MATCHES);
+    });
+  });
+});
+
+// A failed install is repeated by the tab's next turn, and leaving the tab and
+// coming back is what gives it one.
+test.describe('Словарь после неудачной загрузки', () => {
+  test('пользователь возвращается во вкладку, где загрузка словаря оборвалась → словарь скачивается заново и подсказывает', async ({ context }) => {
+    let page;
+
+    await test.step('Дано главная, где первая загрузка словаря оборвалась', async () => {
+      const cut = await answerOnce(context, DICTIONARY_FILE, (route) => route.abort('connectionreset'));
+      page = await openHome(context);
+      await cut.answered;
+    });
+
+    await test.step('Когда он уходит из вкладки, возвращается и печатает «Fenster»', async () => {
+      await blur(page);
+      await focus(page);
+      await typeUntilAnswered(page, 'Fenster', FIXTURE_FENSTER_MATCHES);
+    });
+
+    await test.step('Тогда вкладка показывает две подсказки', async () => {
+      await expect(suggestions(page, 'Fenster')).toHaveCount(FIXTURE_FENSTER_MATCHES);
+    });
+  });
+
+  test('пользователь возвращается во вкладку, где список словарей не загрузился → словарь скачивается и подсказывает', async ({ context }) => {
+    let page;
+
+    await test.step('Дано главная, где список словарей в первый раз ответил ошибкой', async () => {
+      const refused = await answerOnce(context, DICTIONARY_MANIFEST, (route) => route.fulfill({ status: 502, body: 'Bad Gateway' }));
+      page = await openHome(context);
+      await refused.answered;
+    });
+
+    await test.step('Когда он уходит из вкладки, возвращается и печатает «Fenster»', async () => {
+      await blur(page);
+      await focus(page);
+      await typeUntilAnswered(page, 'Fenster', FIXTURE_FENSTER_MATCHES);
+    });
+
+    await test.step('Тогда вкладка показывает две подсказки', async () => {
+      await expect(suggestions(page, 'Fenster')).toHaveCount(FIXTURE_FENSTER_MATCHES);
+    });
+  });
+
+  test('пользователь открывает главную на устройстве, где остался пустой файл словаря → словарь скачивается заново и подсказывает', async ({ context }) => {
+    let page;
+
+    await test.step('Дано на устройстве пустой файл под именем словаря', async () => {
+      await leaveEmptyDictionary(context);
+    });
+
+    await test.step('Когда он открывает главную и печатает «Fenster»', async () => {
+      page = await openHome(context);
+      await typeUntilAnswered(page, 'Fenster', FIXTURE_FENSTER_MATCHES);
+    });
+
+    await test.step('Тогда вкладка показывает две подсказки', async () => {
+      await expect(suggestions(page, 'Fenster')).toHaveCount(FIXTURE_FENSTER_MATCHES);
     });
   });
 });

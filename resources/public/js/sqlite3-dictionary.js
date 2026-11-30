@@ -60,6 +60,9 @@ let engine = null;
 // `unpauseVfs` costs a third of a fresh install and asks the disk for nothing
 // the pool already knows.
 let pool = null;
+
+// Set only once the file is in the pool: a turn that finds it unset — the
+// manifest, the download or the import failed — installs the dictionary again.
 let poolFile = null;
 
 // Set only while this tab holds the lock. Its presence is what "this tab has
@@ -124,40 +127,59 @@ function loadEngine() {
 }
 
 
+// Closed before it answers, so nothing holds the file when the caller acts on
+// the answer.
+function pageCount(file) {
+  const probe = new sqlite3.oo1.DB({ filename: file, vfs: "opfs-sahpool", flags: "r" });
+  try {
+    return probe.selectValue("PRAGMA page_count");
+  } finally {
+    probe.close();
+  }
+}
+
+
 async function installPool() {
-  pool = await measure("pool-install", () =>
+  pool ??= await measure("pool-install", () =>
     sqlite3.installOpfsSAHPoolVfs({ name: "opfs-sahpool", initialCapacity: 3 }));
 
   const manifest = await measure("manifest", () =>
     fetch("/dictionary/manifest").then(r => r.json()));
   const hash12 = manifest.hash.slice(0, 12);
-  poolFile = `/dict.${hash12}.sqlite`;
+  const file = `/dict.${hash12}.sqlite`;
 
   // Unlink stale versions first so their handles become available for import.
   for (const name of pool.getFileNames()) {
-    if (name !== poolFile && name.startsWith("/dict.") && name.endsWith(".sqlite"))
+    if (name !== file && name.startsWith("/dict.") && name.endsWith(".sqlite"))
       pool.unlink(name);
   }
 
-  if (!pool.getFileNames().includes(poolFile)) {
+  // An open with the create flag leaves an empty file under the name, and
+  // being there it would be taken for the dictionary on every start.
+  if (pool.getFileNames().includes(file) && pageCount(file) === 0) pool.unlink(file);
+
+  if (!pool.getFileNames().includes(file)) {
     const buffer = await measure("download",
       () => fetch(`/dictionary/${manifest.filename}`).then(r => r.arrayBuffer()),
       ab => ({ bytes: ab.byteLength }));
-    await measure("import", () => pool.importDb(poolFile, new Uint8Array(buffer)));
+    await measure("import", () => pool.importDb(file, new Uint8Array(buffer)));
   } else if (telemetry) {
     notifyPage({ type: "phase", phase: "cache-hit", status: "ok", durationMs: 0, hash12 });
   }
 
   await measure("cleanup", () => pool.reduceCapacity(1));
+  poolFile = file;
 }
 
 
 async function open() {
   await loadEngine();
   if (pool) await measure("unpause", () => pool.unpauseVfs());
-  else await measure("init", installPool);
+  if (!poolFile) await measure("init", installPool);
+  // Without the create flag a file missing from the pool fails the open
+  // instead of becoming an empty dictionary.
   db = await measure("db-open", () =>
-    new sqlite3.oo1.DB({ filename: poolFile, vfs: "opfs-sahpool" }));
+    new sqlite3.oo1.DB({ filename: poolFile, vfs: "opfs-sahpool", flags: "w" }));
 }
 
 
