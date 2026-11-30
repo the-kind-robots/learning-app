@@ -184,6 +184,26 @@ test.describe('Плитки у примера', () => {
     });
   }
 
+  for (const [marks, sentence, words] of [
+    ['с тире', 'Der Hund schläft – wie immer – im Garten.', ['Der', 'Hund', 'schläft', 'wie', 'immer', 'im', 'Garten']],
+    ['с кавычками', 'Der „Hund“ schläft im «Garten».', SENTENCE],
+  ]) {
+    test(`ученик расставил по порядку плитки примера ${marks} → Правильно!`, async ({ page }) => {
+      await test.step(`Дано пример ${marks}`, async () => {
+        await showExample(page, sentence);
+      });
+
+      await test.step('Когда он расставляет плитки по порядку и проверяет', async () => {
+        await place(page, words);
+        await check(page).click();
+      });
+
+      await test.step('Тогда он видит «Правильно!»', async () => {
+        await expect(page.getByRole('heading', { name: 'Правильно!' })).toBeVisible();
+      });
+    });
+  }
+
   async function dragTo(page, tile, x, y) {
     const from = await tile.boundingBox();
     await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);

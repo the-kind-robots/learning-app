@@ -168,12 +168,15 @@
 
 
 (defn- trial-normalized
-  "Phrase trials grade through the typography-forgiving normalization; word
-   and example trials keep the id-grade one."
+  "Phrase trials grade through the typography-forgiving normalization, word
+   trials through the id-grade one. An example is answered with tiles, which
+   drop punctuation, so it grades through the id-grade one with every
+   punctuation mark read as a space."
   [trial answer]
-  (if (phrase-trial? trial)
-    (utils/normalize-for-grading (or answer ""))
-    (normalized-answer answer)))
+  (cond
+    (phrase-trial? trial)  (utils/normalize-for-grading (or answer ""))
+    (example-trial? trial) (normalized-answer (str/replace (or answer "") (js/RegExp. "\\p{P}" "gu") " "))
+    :else                  (normalized-answer answer)))
 
 
 (defn remove-trial

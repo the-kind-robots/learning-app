@@ -66,6 +66,31 @@
 ;; =============================================================================
 
 
+(deftest an-example-is-right-in-the-order-of-its-tiles
+  (testing "its tiles carry no punctuation, so none is asked for; its words and their order are"
+    (are [sentence tiles correct?]
+     (= correct?
+        (-> (sut/initial-state [(first fixtures/lesson-words)]
+                               [(assoc (first fixtures/lesson-examples) :value sentence)]
+                               first)
+            (sut/check-answer "der Hund")
+            sut/advance
+            (sut/check-answer tiles)
+            sut/last-result
+            :correct?))
+     "Er kam – wie immer – zu spät." "Er kam wie immer zu spät" true
+     "Das „Haus“ ist groß."          "Das Haus ist groß"        true
+     "«Na gut», sagte er."           "Na gut sagte er"          true
+     "Na ja … vielleicht morgen."    "Na ja vielleicht morgen"  true
+     "Nach § 5 ist das erlaubt."     "Nach 5 ist das erlaubt"   true
+     "Andreas’ Hund schläft."        "Andreas Hund schläft"     true
+     "Wie geht's dir heute?"         "Wie geht's dir heute"     true
+     "Er schreibt eine E-Mail."      "Er schreibt eine E-Mail"  true
+     "Er zahlt 1000 € und 50 %."     "Er zahlt 1000 € und 50 %" true
+     "Das „Haus“ ist groß."          "Das ist Haus groß"        false
+     "Er kam – wie immer – zu spät." "Er kam wie immer spät"    false)))
+
+
 ;; =============================================================================
 ;; check-answer - wrong answers
 ;; =============================================================================
