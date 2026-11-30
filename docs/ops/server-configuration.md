@@ -49,7 +49,7 @@ Static reference only. Procedures live in `docs/ops/runbook.md` and `docs/ops/ve
 
 **Backups**
 - Units: `learning-app-backup-db.service` and `learning-app-backup-db.timer`.
-- Script: `/var/lib/dbmaintainer/backup.sh` (copied from `/usr/share/learning-app/backup.sh`).
+- Script: `/usr/share/learning-app/backup.sh`, run in place from the package.
 - Output: `/var/backups/learning-app`.
 
 **Cert renewal**
